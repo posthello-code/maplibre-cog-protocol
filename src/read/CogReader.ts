@@ -67,6 +67,14 @@ const CogReader = (url: string) => {
   if (pool === undefined) {
     pool = new Pool();
   }
+  // If a range request fails after the file is open geotiff.js
+  // caches that part and never retries. Evict to retry on next load
+  const evictGeotiffFailures = ()=> {
+    geoTiffCache.delete(url)
+    for (const key of imageCache.keys()){
+        if (key.startsWith(`${url}|`)) imageCache.delete(key)
+    }
+  }
 
   const getGeoTiff = (url: string): Promise<GeoTIFF> => {
     const cachedGeoTiff = geoTiffCache.get(url);
@@ -98,7 +106,10 @@ const CogReader = (url: string) => {
     if (cachedImage) {
       return cachedImage;
     } else {
-      return cacheWhileFulfilled(imageCache, key, tiff.getImage(imageIndex));
+      const image = tiff.getImage(imageIndex)
+      image.catch(evictGeotiffFailures)
+
+      return cacheWhileFulfilled(imageCache, key, image);
     }
   };
 
@@ -281,7 +292,7 @@ const CogReader = (url: string) => {
     );
 
     const tile = readTile(selectedImage, {window, width: tileSize, height: tileSize, fillValue, pool});
-
+    tile.catch(evictGeotiffFailures)
     return cacheWhileFulfilled(tileCache, cacheKey, tile);
   }
 
